@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Preview & Render</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body>
+    <div class="container">
+      <div class="topbar">
+        <h1>Preview & Render</h1>
+        <a class="link" href="{{ url_for('index') }}">Upload another</a>
+      </div>
+
+      {% with messages = get_flashed_messages() %}
+        {% if messages %}
+          <div class="flash">
+            {% for msg in messages %}
+              <div class="flash-item">{{ msg }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      <div class="card">
+        <div class="preview-wrap">
+          <img id="previewImage" class="preview" src="{{ preview_url }}?v={{ job_id }}" alt="Preview frame" />
+        </div>
+        <div class="muted small" style="margin-top: 8px;">
+          Input CRF (best effort): {% if input_crf is not none %}{{ input_crf }}{% else %}unknown{% endif %}
+        </div>
+
+        <form
+          id="settingsForm"
+          class="controls"
+          action="{{ url_for('job_render', job_id=job_id) }}"
+          method="post"
+          enctype="multipart/form-data"
+        >
+          <label>
+            Subtitle size: <span id="fontSizeValue">{{ overlay_settings.font_size }}</span> px
+            <input
+              id="fontSize"
+              name="font_size"
+              type="range"
+              min="16"
+              max="{{ overlay_settings.font_size_max }}"
+              value="{{ overlay_settings.font_size }}"
+            />
+          </label>
+
+          <label>
+            Subtitle size max: <span id="fontSizeMaxValue">{{ overlay_settings.font_size_max }}</span> px
+            <input id="fontSizeMax" name="font_size_max" type="number" min="16" max="400" step="1" value="{{ overlay_settings.font_size_max }}" />
+            <div class="muted small">Adjusts the maximum value of the subtitle size slider.</div>
+          </label>
+
+          <label>
+            Font
+            <select id="fontKey" name="font_key">
+              {% for f in font_options %}
+                <option value="{{ f.key }}" {% if f.key == overlay_settings.font_key %}selected{% endif %}>{{ f.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label>
+            Output CRF (0–51, lower = better quality): <span id="crfValue">{{ overlay_settings.crf }}</span>
+            <input id="crf" name="crf" type="range" min="0" max="51" step="1" value="{{ overlay_settings.crf }}" />
+          </label>
+
+          <label>
+            Custom font file (.ttf/.otf)
+            <input id="fontFile" type="file" name="font_file" accept=".ttf,.otf,font/ttf,font/otf,application/octet-stream" />
+            <div class="muted small">Tip: choose “Custom uploaded font” above, then select a file here.</div>
+          </label>
+
+          <div class="grid2">
+            <label>
+              Text color
+              <input id="textColor" name="text_color" type="color" value="{{ overlay_settings.text_color }}" />
+            </label>
+            <label>
+              Outline color
+              <input id="strokeColor" name="stroke_color" type="color" value="{{ overlay_settings.stroke_color }}" />
+            </label>
+          </div>
+
+          <label>
+            Outline width: <span id="strokeWidthValue">{{ overlay_settings.stroke_width }}</span> px
+            <input id="strokeWidth" name="stroke_width" type="range" min="0" max="16" value="{{ overlay_settings.stroke_width }}" />
+          </label>
+
+          <div class="grid2">
+            <label>
+              Background color
+              <input id="boxColor" name="box_color" type="color" value="{{ overlay_settings.box_color }}" />
+            </label>
+            <label>
+              Background opacity: <span id="boxOpacityValue">{{ overlay_settings.box_opacity }}</span>
+              <input id="boxOpacity" name="box_opacity" type="range" min="0" max="255" value="{{ overlay_settings.box_opacity }}" />
+            </label>
+          </div>
+
+          <label>
+            Bottom margin: <span id="bottomMarginValue">{{ overlay_settings.bottom_margin }}</span> px
+            <input
+              id="bottomMargin"
+              name="bottom_margin"
+              type="range"
+              min="0"
+              max="{{ overlay_settings.bottom_margin_max }}"
+              value="{{ overlay_settings.bottom_margin }}"
+            />
+          </label>
+
+          <label>
+            Bottom margin max: <span id="bottomMarginMaxValue">{{ overlay_settings.bottom_margin_max }}</span> px
+            <input
+              id="bottomMarginMax"
+              name="bottom_margin_max"
+              type="number"
+              min="0"
+              max="1200"
+              step="1"
+              value="{{ overlay_settings.bottom_margin_max }}"
+            />
+            <div class="muted small">Adjusts the maximum value of the bottom margin slider.</div>
+          </label>
+
+          <label class="checkbox">
+            <input type="checkbox" name="smart_wrap" {% if overlay_settings.smart_wrap %}checked{% endif %} />
+            Smart auto-wrap subtitles
+            <div class="muted small">
+              Balances subtitle line lengths so all wrapped lines are roughly equal in width, avoiding short orphaned last lines.
+              In the libass render path this also enables libass smart wrapping (WrapStyle&nbsp;0).
+            </div>
+          </label>
+
+          <label class="checkbox">
+            <input type="checkbox" name="use_gpu" {% if overlay_settings.use_gpu %}checked{% endif %} />
+            Use NVIDIA GPU acceleration (NVENC) if available
+            <div class="muted small">
+              Subtitles are still burned in on CPU (libass), but NVENC can speed up the encode step. If NVENC is unavailable, the app will fall back to CPU automatically.
+            </div>
+          </label>
+
+          <div class="btnrow">
+            <button id="btnUpdate" type="button">Update preview</button>
+            <button id="btnRandom" type="button">Random frame</button>
+          </div>
+
+          <button id="btnRender" class="primary" type="button">Render merged video</button>
+
+          <div class="btnrow">
+            <button id="btnPause" class="secondary" type="button" hidden>Pause</button>
+            <button id="btnResume" class="secondary" type="button" hidden>Resume</button>
+            <button id="btnCancel" class="danger" type="button" hidden>Cancel</button>
+          </div>
+
+          <div id="renderStatus" class="render-status" hidden>
+            <div class="render-row">
+              <div class="spinner" aria-hidden="true"></div>
+              <div>
+                <div id="renderTitle" class="render-title">Rendering…</div>
+                <div id="renderMessage" class="muted small"></div>
+              </div>
+            </div>
+            <progress id="renderProgress" value="0" max="100"></progress>
+          </div>
+
+          {% if has_output %}
+            <a id="downloadLink" class="download" href="{{ url_for('job_download', job_id=job_id) }}">Download output.mp4</a>
+          {% else %}
+            <a id="downloadLink" class="download" href="#" hidden>Download output.mp4</a>
+            <div id="downloadPlaceholder" class="muted small">After rendering, a download link will appear here.</div>
+          {% endif %}
+        </form>
+      </div>
+    </div>
+
+    <script>
+      const jobId = "{{ job_id }}";
+      const settingsForm = document.getElementById("settingsForm");
+      const fontSize = document.getElementById("fontSize");
+      const fontSizeValue = document.getElementById("fontSizeValue");
+      const fontSizeMax = document.getElementById("fontSizeMax");
+      const fontSizeMaxValue = document.getElementById("fontSizeMaxValue");
+      const strokeWidth = document.getElementById("strokeWidth");
+      const strokeWidthValue = document.getElementById("strokeWidthValue");
+      const boxOpacity = document.getElementById("boxOpacity");
+      const boxOpacityValue = document.getElementById("boxOpacityValue");
+      const bottomMargin = document.getElementById("bottomMargin");
+      const bottomMarginValue = document.getElementById("bottomMarginValue");
+      const bottomMarginMax = document.getElementById("bottomMarginMax");
+      const bottomMarginMaxValue = document.getElementById("bottomMarginMaxValue");
+      const crf = document.getElementById("crf");
+      const crfValue = document.getElementById("crfValue");
+      const previewImage = document.getElementById("previewImage");
+      const btnUpdate = document.getElementById("btnUpdate");
+      const btnRandom = document.getElementById("btnRandom");
+      const btnRender = document.getElementById("btnRender");
+      const btnPause = document.getElementById("btnPause");
+      const btnResume = document.getElementById("btnResume");
+      const btnCancel = document.getElementById("btnCancel");
+      const renderStatus = document.getElementById("renderStatus");
+      const renderProgress = document.getElementById("renderProgress");
+      const renderTitle = document.getElementById("renderTitle");
+      const renderMessage = document.getElementById("renderMessage");
+      const downloadLink = document.getElementById("downloadLink");
+      const downloadPlaceholder = document.getElementById("downloadPlaceholder");
+
+      let pollTimer = null;
+
+      function syncLabels() {
+        fontSizeValue.textContent = fontSize.value;
+        if (crfValue && crf) crfValue.textContent = crf.value;
+        strokeWidthValue.textContent = strokeWidth.value;
+        boxOpacityValue.textContent = boxOpacity.value;
+        bottomMarginValue.textContent = bottomMargin.value;
+      }
+      syncLabels();
+
+      fontSize.addEventListener("input", syncLabels);
+      if (crf) crf.addEventListener("input", syncLabels);
+      strokeWidth.addEventListener("input", syncLabels);
+      boxOpacity.addEventListener("input", syncLabels);
+      bottomMargin.addEventListener("input", syncLabels);
+
+      function syncFontMax() {
+        if (!fontSizeMax) return;
+        const maxV = Math.max(16, parseInt(fontSizeMax.value || "16", 10) || 16);
+        fontSize.max = String(maxV);
+        if (fontSizeMaxValue) fontSizeMaxValue.textContent = String(maxV);
+        if (parseInt(fontSize.value || "0", 10) > maxV) fontSize.value = String(maxV);
+        syncLabels();
+      }
+      function syncBottomMarginMax() {
+        if (!bottomMarginMax) return;
+        const maxV = Math.max(0, parseInt(bottomMarginMax.value || "0", 10) || 0);
+        bottomMargin.max = String(maxV);
+        if (bottomMarginMaxValue) bottomMarginMaxValue.textContent = String(maxV);
+        if (parseInt(bottomMargin.value || "0", 10) > maxV) bottomMargin.value = String(maxV);
+        syncLabels();
+      }
+      if (fontSizeMax) fontSizeMax.addEventListener("input", syncFontMax);
+      if (bottomMarginMax) bottomMarginMax.addEventListener("input", syncBottomMarginMax);
+      syncFontMax();
+      syncBottomMarginMax();
+
+      async function refreshPreview(randomize) {
+        const fd = new FormData(settingsForm);
+        fd.append("randomize", randomize ? "1" : "0");
+        btnUpdate.disabled = true;
+        btnRandom.disabled = true;
+        try {
+          const res = await fetch(`/job/${jobId}/preview`, { method: "POST", body: fd });
+          const data = await res.json();
+          if (data.preview_url) previewImage.src = data.preview_url;
+        } finally {
+          btnUpdate.disabled = false;
+          btnRandom.disabled = false;
+        }
+      }
+
+      btnUpdate.addEventListener("click", () => refreshPreview(false));
+      btnRandom.addEventListener("click", () => refreshPreview(true));
+
+      function setRenderingUI(on) {
+        renderStatus.hidden = !on;
+        btnRender.disabled = on;
+        btnUpdate.disabled = on;
+        btnRandom.disabled = on;
+      }
+
+      function setControlButtons({ showPause, showResume, showCancel, disableAll }) {
+        if (!btnPause || !btnResume || !btnCancel) return;
+        btnPause.hidden = !showPause;
+        btnResume.hidden = !showResume;
+        btnCancel.hidden = !showCancel;
+        btnPause.disabled = !!disableAll;
+        btnResume.disabled = !!disableAll;
+        btnCancel.disabled = !!disableAll;
+      }
+
+      async function fetchRenderStatus() {
+        const res = await fetch(`/job/${jobId}/render/status`);
+        return await res.json();
+      }
+
+      function updateRenderUIFromStatus(payload) {
+        if (!payload || !payload.render) return;
+        const r = payload.render;
+        const status = r.status || "idle";
+        const percent = typeof r.percent === "number" ? r.percent : 0;
+        renderProgress.value = Math.max(0, Math.min(100, percent));
+        renderMessage.textContent = r.message || "";
+
+        if (status === "running") {
+          setRenderingUI(true);
+          if (renderTitle) renderTitle.textContent = "Rendering…";
+          setControlButtons({ showPause: true, showResume: false, showCancel: true, disableAll: false });
+          return;
+        }
+
+        if (status === "paused") {
+          // Keep status panel visible while paused, but do not poll aggressively.
+          renderStatus.hidden = false;
+          btnRender.disabled = true;
+          btnUpdate.disabled = true;
+          btnRandom.disabled = true;
+          if (renderTitle) renderTitle.textContent = "Paused";
+          setControlButtons({ showPause: false, showResume: true, showCancel: true, disableAll: false });
+          return;
+        }
+
+        if (status === "cancelling") {
+          renderStatus.hidden = false;
+          btnRender.disabled = true;
+          btnUpdate.disabled = true;
+          btnRandom.disabled = true;
+          if (renderTitle) renderTitle.textContent = "Cancelling…";
+          setControlButtons({ showPause: false, showResume: false, showCancel: true, disableAll: true });
+          return;
+        }
+
+        // Not running
+        setRenderingUI(false);
+        setControlButtons({ showPause: false, showResume: false, showCancel: false, disableAll: false });
+
+        if (status === "done" && payload.download_url) {
+          if (downloadLink) {
+            downloadLink.hidden = false;
+            downloadLink.href = payload.download_url;
+          }
+          if (downloadPlaceholder) downloadPlaceholder.hidden = true;
+        }
+
+        if (status === "error") {
+          // Keep status visible for error message
+          renderStatus.hidden = false;
+          renderProgress.value = 0;
+          btnRender.disabled = false;
+          if (renderTitle) renderTitle.textContent = "Error";
+        }
+
+        if (status === "cancelled") {
+          renderStatus.hidden = false;
+          btnRender.disabled = false;
+          if (renderTitle) renderTitle.textContent = "Cancelled";
+        }
+      }
+
+      async function startPolling() {
+        if (pollTimer) return;
+        pollTimer = setInterval(async () => {
+          try {
+            const payload = await fetchRenderStatus();
+            updateRenderUIFromStatus(payload);
+            const status = payload?.render?.status;
+            if (status !== "running") {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+          } catch (e) {
+            // transient network errors; keep polling
+          }
+        }, 1000);
+      }
+
+      btnRender.addEventListener("click", async () => {
+        const fd = new FormData(settingsForm);
+        setRenderingUI(true);
+        renderProgress.value = 0;
+        renderMessage.textContent = "Starting…";
+        if (renderTitle) renderTitle.textContent = "Rendering…";
+        setControlButtons({ showPause: true, showResume: false, showCancel: true, disableAll: true });
+        try {
+          const res = await fetch(`/job/${jobId}/render/start`, { method: "POST", body: fd });
+          const payload = await res.json();
+          if (payload && payload.status === "running") {
+            await startPolling();
+          } else {
+            setRenderingUI(false);
+          }
+        } catch (e) {
+          renderMessage.textContent = "Failed to start render.";
+          setRenderingUI(false);
+        }
+      });
+
+      async function postNoBody(url) {
+        const res = await fetch(url, { method: "POST" });
+        try {
+          return await res.json();
+        } catch {
+          return null;
+        }
+      }
+
+      btnPause.addEventListener("click", async () => {
+        setControlButtons({ showPause: true, showResume: false, showCancel: true, disableAll: true });
+        await postNoBody(`/job/${jobId}/render/pause`);
+        const payload = await fetchRenderStatus();
+        updateRenderUIFromStatus(payload);
+      });
+
+      btnResume.addEventListener("click", async () => {
+        setControlButtons({ showPause: false, showResume: true, showCancel: true, disableAll: true });
+        await postNoBody(`/job/${jobId}/render/resume`);
+        // Resume polling loop if needed.
+        await startPolling();
+      });
+
+      btnCancel.addEventListener("click", async () => {
+        const ok = confirm("Cancel this render? Partial output will be discarded.");
+        if (!ok) return;
+        setControlButtons({ showPause: false, showResume: false, showCancel: true, disableAll: true });
+        renderStatus.hidden = false;
+        if (renderTitle) renderTitle.textContent = "Cancelling…";
+        renderMessage.textContent = "Cancelling…";
+        await postNoBody(`/job/${jobId}/render/cancel`);
+        // Keep polling until it flips to cancelled/error/done.
+        await startPolling();
+      });
+
+      // If page loads while a render is in progress, resume polling.
+      (async () => {
+        try {
+          const payload = await fetchRenderStatus();
+          updateRenderUIFromStatus(payload);
+          if (payload?.render?.status === "running") await startPolling();
+        } catch (e) {}
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SRT + MP4 Merger</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body>
+    <div class="container">
+      <h1>SRT + MP4 Merger</h1>
+      <p class="muted">
+        Upload one <code>.mp4</code> and one or more matching <code>.srt</code> files, preview a random frame, then burn subtitles into a new video.
+        When multiple <code>.srt</code> files have overlapping timestamps, their texts will appear on separate lines.
+      </p>
+
+      {% with messages = get_flashed_messages() %}
+        {% if messages %}
+          <div class="flash">
+            {% for msg in messages %}
+              <div class="flash-item">{{ msg }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      <form class="card" action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+        <label>
+          MP4 video
+          <input required type="file" name="video" accept=".mp4,video/mp4" />
+        </label>
+
+        <label>
+          SRT subtitles (one or more)
+          <input required type="file" name="srt" accept=".srt,text/plain" multiple />
+        </label>
+
+        <label>
+          Subtitle size: <span id="fontSizeValue">{{ default_font_size }}</span> px
+          <input
+            id="fontSize"
+            type="range"
+            name="font_size"
+            min="16"
+            max="{{ default_font_size_max }}"
+            value="{{ default_font_size }}"
+          />
+        </label>
+
+        <label>
+          Subtitle size max: <span id="fontSizeMaxValue">{{ default_font_size_max }}</span> px
+          <input
+            id="fontSizeMax"
+            type="number"
+            name="font_size_max"
+            min="16"
+            max="400"
+            step="1"
+            value="{{ default_font_size_max }}"
+          />
+          <div class="muted small">Use this if you want to allow a bigger subtitle size slider range.</div>
+        </label>
+
+        <button type="submit">Upload & Preview</button>
+      </form>
+    </div>
+
+    <script>
+      const fontSize = document.getElementById("fontSize");
+      const fontSizeValue = document.getElementById("fontSizeValue");
+      const fontSizeMax = document.getElementById("fontSizeMax");
+      const fontSizeMaxValue = document.getElementById("fontSizeMaxValue");
+
+      if (!fontSize || !fontSizeValue || !fontSizeMax || !fontSizeMaxValue) {
+        // Unexpected DOM state; do nothing.
+      } else {
+        function syncFontMax() {
+          const maxV = Math.max(16, parseInt(fontSizeMax.value || "16", 10) || 16);
+          fontSize.max = String(maxV);
+          fontSizeMaxValue.textContent = String(maxV);
+          // Clamp current value if needed
+          if (parseInt(fontSize.value || "0", 10) > maxV) fontSize.value = String(maxV);
+          fontSizeValue.textContent = fontSize.value;
+        }
+        function syncFontSize() {
+          fontSizeValue.textContent = fontSize.value;
+        }
+
+        fontSize.addEventListener("input", syncFontSize);
+        fontSizeMax.addEventListener("input", syncFontMax);
+
+        // Initial sync
+        syncFontMax();
+        syncFontSize();
+      }
+    </script>
+  </body>
+</html>
